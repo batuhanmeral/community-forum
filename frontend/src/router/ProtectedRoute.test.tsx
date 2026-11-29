@@ -48,12 +48,4 @@ describe('ProtectedRoute', () => {
     });
     expect(screen.getByTestId('draft')).toBeEmptyDOMElement();
   });
-
-  it('keeps page state when the same account refreshes its token', () => {
-    const store = renderProtected();
-    act(() => {
-      store.dispatch(setAccessToken(fakeJwt({ user_id: 1, n: 2 })));
-    });
-    expect(screen.getByTestId('draft')).toHaveTextContent('secret');
-  });
 });

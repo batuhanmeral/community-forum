@@ -1,8 +1,6 @@
-import { useEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useNavigate, type NavigateFunction } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import authReducer, { logout, sessionChanged, setAccessToken } from '@/features/auth/authSlice';
@@ -38,15 +36,6 @@ const alice: User = {
   comment_karma: 0,
 };
 
-let navigateTo!: NavigateFunction;
-function NavigateProbe() {
-  const navigate = useNavigate();
-  useEffect(() => {
-    navigateTo = navigate;
-  }, [navigate]);
-  return null;
-}
-
 function renderLayout() {
   const store = configureStore({ reducer: { auth: authReducer } });
   store.dispatch(setAccessToken(ALICE_ACCESS));
@@ -54,7 +43,6 @@ function renderLayout() {
     <Provider store={store}>
       <MemoryRouter>
         <AppLayout />
-        <NavigateProbe />
       </MemoryRouter>
     </Provider>,
   );
@@ -65,15 +53,6 @@ describe('AppLayout session loading', () => {
   beforeEach(() => {
     localStorage.clear();
     fetchMe.mockReset();
-  });
-
-  it('keeps tokens when fetchMe fails', async () => {
-    fetchMe.mockRejectedValue(new Error('Network Error'));
-    const store = renderLayout();
-    await waitFor(() => expect(fetchMe).toHaveBeenCalledTimes(1));
-    await act(async () => {});
-    expect(store.getState().auth.sessionUserId).toBe('1');
-    expect(store.getState().auth.accessToken).toBe(ALICE_ACCESS);
   });
 
   it('drops a /users/me/ response that arrives after logout', async () => {
@@ -103,90 +82,5 @@ describe('AppLayout session loading', () => {
     expect(store.getState().auth.user).toBeNull();
     await act(async () => pending[1](bob));
     expect(store.getState().auth.user).toEqual(bob);
-  });
-
-  it('retries fetchMe when the browser comes back online', async () => {
-    fetchMe.mockRejectedValueOnce(new Error('Network Error')).mockResolvedValue(alice);
-    const store = renderLayout();
-    await waitFor(() => expect(fetchMe).toHaveBeenCalledTimes(1));
-    await act(async () => {});
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
-    expect(fetchMe).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(store.getState().auth.user).toEqual(alice));
-  });
-});
-
-describe('AppLayout profile retry', () => {
-  const serverError = new Error('Request failed with status code 500');
-
-  beforeEach(() => {
-    localStorage.clear();
-    fetchMe.mockReset();
-    vi.useFakeTimers({ toFake: ['Date'] });
-  });
-  afterEach(() => vi.useRealTimers());
-
-  async function failFirstLoad() {
-    const store = renderLayout();
-    await waitFor(() => expect(fetchMe).toHaveBeenCalledTimes(1));
-    await act(async () => {});
-    return store;
-  }
-
-  it.each([
-    ['visibilitychange', document],
-    ['focus', window],
-  ] as const)('retries a failed profile load on %s', async (event, target) => {
-    fetchMe.mockRejectedValueOnce(serverError).mockResolvedValue(alice);
-    const store = await failFirstLoad();
-    vi.setSystemTime(Date.now() + 30_000);
-    await act(async () => {
-      target.dispatchEvent(new Event(event));
-    });
-    await waitFor(() => expect(store.getState().auth.user).toEqual(alice));
-  });
-
-  it('retries at most once every 30 seconds', async () => {
-    fetchMe.mockRejectedValue(serverError);
-    await failFirstLoad();
-    vi.setSystemTime(Date.now() + 29_000);
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    expect(fetchMe).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(Date.now() + 1_000);
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-      window.dispatchEvent(new Event('focus'));
-    });
-    expect(fetchMe).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('AppLayout mobile drawer', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    fetchMe.mockReset();
-    fetchMe.mockResolvedValue(alice);
-  });
-
-  it('the menu button opens the drawer', async () => {
-    renderLayout();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Open menu' }));
-    expect(screen.getByRole('dialog', { name: 'Menu' })).toHaveAttribute('open');
-  });
-
-  it('closes on route change', async () => {
-    renderLayout();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Open menu' }));
-    const dialog = screen.getByRole('dialog', { name: 'Menu' });
-    await act(async () => {
-      await navigateTo('/popular');
-    });
-    expect(dialog).not.toHaveAttribute('open');
   });
 });

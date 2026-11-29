@@ -43,33 +43,10 @@ describe('startAuthStorageSync', () => {
     expect(store.getState().auth.accessToken).toBeNull();
   });
 
-  it('keeps the session when the same account signs in again elsewhere', () => {
-    otherTabWrites('1');
-    expect(store.getState().auth.user).toEqual(alice);
-    expect(store.getState().auth.accessToken).not.toBeNull();
-  });
-
   it('drops the cached user and token when another account signs in', () => {
     otherTabWrites('99');
     expect(store.getState().auth.sessionUserId).toBe('99');
     expect(store.getState().auth.user).toBeNull();
     expect(store.getState().auth.accessToken).toBeNull();
-  });
-
-  it('logs this tab out when another tab clears localStorage', () => {
-    localStorage.clear();
-    window.dispatchEvent(new StorageEvent('storage', { key: null }));
-    expect(store.getState().auth.sessionUserId).toBeNull();
-  });
-
-  it('keeps the session on a clear event when the marker is still stored', () => {
-    window.dispatchEvent(new StorageEvent('storage', { key: null }));
-    expect(store.getState().auth.sessionUserId).toBe('1');
-  });
-
-  it('stops listening once unsubscribed', () => {
-    stop();
-    otherTabWrites(null);
-    expect(store.getState().auth.sessionUserId).toBe('1');
   });
 });

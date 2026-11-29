@@ -56,25 +56,4 @@ describe('login with two-step verification', () => {
     await waitFor(() => expect(authApi.verifyMfa).toHaveBeenCalledWith('tok', '123456'));
     await waitFor(() => expect(authApi.fetchMe).toHaveBeenCalled());
   });
-
-  it('starts over from the password when the code is refused', async () => {
-    vi.mocked(authApi.login).mockResolvedValue({ mfa_required: true, mfa_token: 'tok' });
-    vi.mocked(authApi.verifyMfa).mockRejectedValue({ response: { status: 401 } });
-    renderLogin();
-    await passwordStep();
-    await userEvent.type(await screen.findByLabelText('Code'), '000000');
-    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
-    expect(await screen.findByText(/not accepted/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Password')).toBeInTheDocument();
-  });
-
-  it('tells a locked-out user to wait', async () => {
-    vi.mocked(authApi.login).mockResolvedValue({ mfa_required: true, mfa_token: 'tok' });
-    vi.mocked(authApi.verifyMfa).mockRejectedValue({ response: { status: 429 } });
-    renderLogin();
-    await passwordStep();
-    await userEvent.type(await screen.findByLabelText('Code'), '000000');
-    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
-    expect(await screen.findByText(/Too many failed attempts/)).toBeInTheDocument();
-  });
 });

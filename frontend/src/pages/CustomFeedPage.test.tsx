@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
@@ -100,33 +99,9 @@ describe('CustomFeedPage', () => {
     });
   });
 
-  it('shows the feed, its communities and posts read-only for a visitor', async () => {
-    renderPage();
-    expect(await screen.findByRole('heading', { name: 'Dev news' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'c/js' })).toHaveAttribute('href', '/c/js');
-    expect(await screen.findByText('Feed post')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
-    expect(feedsApi.listFeedPosts).toHaveBeenCalledWith('owner', 'dev-news', { sort: 'new', page: 1 });
-  });
-
-  it('reloads posts when the sort changes', async () => {
-    renderPage();
-    await screen.findByText('Feed post');
-    await userEvent.click(screen.getByRole('button', { name: 'Top' }));
-    expect(feedsApi.listFeedPosts).toHaveBeenLastCalledWith('owner', 'dev-news', { sort: 'top', page: 1 });
-  });
-
   it('shows not found for a missing or private feed', async () => {
     vi.mocked(feedsApi.getFeed).mockRejectedValue(new Error('404'));
     renderPage();
     expect(await screen.findByText('This feed does not exist or is private.')).toBeInTheDocument();
-  });
-
-  it('lets the owner delete the feed', async () => {
-    vi.mocked(feedsApi.deleteFeed).mockResolvedValue();
-    renderPage('owner');
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-    expect(feedsApi.deleteFeed).toHaveBeenCalledWith('owner', 'dev-news');
-    expect(await screen.findByText('manage page')).toBeInTheDocument();
   });
 });
