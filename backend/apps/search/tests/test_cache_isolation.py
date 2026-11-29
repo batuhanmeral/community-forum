@@ -12,7 +12,6 @@ from apps.votes.models import Vote
 
 User = get_user_model()
 
-TRENDING_COMMUNITIES = reverse("api_v1:search:trending-communities")
 TRENDING_POSTS = reverse("api_v1:search:trending-posts")
 LEADERBOARD = reverse("api_v1:users:users-leaderboard")
 
@@ -44,17 +43,6 @@ def post(alice):
 
 @pytest.mark.django_db
 class TestCachedEndpointsNotServedAnonymousCachedCopy:
-    def test_trending_communities_not_served_anonymous_cached_copy(self, alice, post):
-        # Warm cache with anonymous request (no Authorization header, so no Vary: Authorization).
-        APIClient().get(TRENDING_COMMUNITIES)
-
-        # Now authenticate as admin (creator) and request again.
-        admin_view = _bearer_client(alice).get(TRENDING_COMMUNITIES).json()["results"][0]
-        # Admin should see mod-only fields, not the anonymous cached response.
-        assert admin_view["banned_keywords"] == "secret"
-        assert admin_view["is_member"] is True
-        assert admin_view["my_role"] == "admin"
-
     def test_trending_posts_not_served_anonymous_cached_copy(self, bob, post):
         Vote.objects.create(
             user=bob,

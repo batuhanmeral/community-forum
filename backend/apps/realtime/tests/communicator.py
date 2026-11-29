@@ -50,25 +50,3 @@ class WebsocketClient(ApplicationCommunicator):
     async def disconnect(self, code: int = 1000) -> None:
         await self.send_input({"type": "websocket.disconnect", "code": code})
         await self.wait(timeout=1)
-
-
-async def http_get(application, path: str) -> int:
-    communicator = ApplicationCommunicator(
-        application,
-        {
-            "type": "http",
-            "http_version": "1.1",
-            "method": "GET",
-            "path": path,
-            "raw_path": path.encode(),
-            "query_string": b"",
-            "headers": [(b"host", b"localhost")],
-            "scheme": "http",
-            "server": ("testserver", 80),
-            "client": ("127.0.0.1", 1234),
-        },
-    )
-    await communicator.send_input({"type": "http.request", "body": b""})
-    start = await communicator.receive_output(5)
-    await communicator.wait(timeout=5)
-    return start["status"]

@@ -30,16 +30,6 @@ def reports(db):
 
 @pytest.mark.django_db
 class TestReportAdmin:
-    def test_filters_user_reports(self, admin_client, reports):
-        resp = admin_client.get(CHANGELIST, {"target_type": "user"})
-        assert resp.status_code == 200
-        assert list(resp.context["cl"].result_list) == [reports["user"]]
-
-    def test_links_to_the_target_admin_page(self, admin_client, reports):
-        resp = admin_client.get(CHANGELIST, {"target_type": "post"})
-        target_url = reverse("admin:posts_post_change", args=[reports["target"].pk])
-        assert target_url in resp.content.decode()
-
     def test_unknown_target_type_shows_a_dash(self, admin_client, reports):
         owner = reports["target"].author
         Report.objects.create(

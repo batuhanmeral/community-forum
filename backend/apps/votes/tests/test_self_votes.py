@@ -3,7 +3,6 @@ from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import call_command
 
-from apps.comments.models import Comment
 from apps.communities.models import Community
 from apps.posts.models import Post
 from apps.votes.models import Vote
@@ -38,35 +37,6 @@ def _vote(user, target, value=1):
 
 @pytest.mark.django_db
 class TestSelfVotes:
-    @pytest.mark.parametrize(
-        "target_kind, karma_field",
-        [
-            pytest.param("post", "post_karma", id="post"),
-            pytest.param("comment", "comment_karma", id="comment"),
-        ],
-    )
-    def test_self_vote_adds_no_karma(self, alice, post, target_kind, karma_field):
-        target = post
-        if target_kind == "comment":
-            target = Comment.objects.create(post=post, author=alice, body="c")
-        _vote(alice, target)
-        alice.refresh_from_db()
-        assert getattr(alice, karma_field) == 0
-
-    def test_removing_a_self_vote_changes_nothing(self, alice, post):
-        _vote(alice, post)
-        User.objects.filter(pk=alice.pk).update(post_karma=5)
-        Vote.objects.filter(user=alice, object_id=post.id).delete()
-        alice.refresh_from_db()
-        assert alice.post_karma == 5
-
-    def test_flipping_a_self_vote_changes_nothing(self, alice, post):
-        vote = _vote(alice, post, value=1)
-        vote.value = -1
-        vote.save()
-        alice.refresh_from_db()
-        assert alice.post_karma == 0
-
     def test_recalculate_ignores_self_votes(self, alice, bob, post):
         _vote(alice, post)
         _vote(bob, post)

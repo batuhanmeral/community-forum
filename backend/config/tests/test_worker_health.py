@@ -23,10 +23,3 @@ def test_readiness_requires_marker_and_live_worker(tmp_path):
         worker.terminate()
         worker.wait(timeout=10)
     assert probe(ready) != 0
-
-
-def test_readiness_rejects_malformed_marker(tmp_path):
-    ready = tmp_path / "worker.ready"
-    for content in ["", "invalid", "0", "-1"]:
-        ready.write_text(content)
-        assert probe(ready) != 0

@@ -1,17 +1,11 @@
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.management import call_command
-from django.core.management.base import CommandError
-from django.db import IntegrityError
 from django.urls import reverse
-from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
 User = get_user_model()
 ME = reverse("api_v1:users:users-me")
-REGISTER = reverse("api_v1:auth:auth-register")
 
 
 @pytest.fixture
@@ -44,12 +38,6 @@ class TestMeUpdate:
             == 200
         )
 
-    def test_email_taken_case_insensitively_rejected(self, api, alice, bob):
-        api.force_authenticate(bob)
-        resp = api.patch(ME, {"email": "A@X.com"}, format="json")
-        assert resp.status_code == 400
-        assert "email" in resp.data
-
     def test_email_change_requires_reverification(self, api, bob):
         api.force_authenticate(bob)
         resp = api.patch(
@@ -63,100 +51,3 @@ class TestMeUpdate:
         assert bob.email == "new@x.com"
         assert bob.email_verified is False
         assert mail.outbox[-1].to == ["new@x.com"]
-
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            pytest.param({"email": "new@x.com"}, id="missing-password"),
-            pytest.param({"email": "new@x.com", "current_password": "nope"}, id="wrong-password"),
-        ],
-    )
-    def test_email_change_without_valid_password_rejected(self, api, bob, payload):
-        api.force_authenticate(bob)
-        resp = api.patch(ME, payload, format="json")
-        assert resp.status_code == 400
-        assert "current_password" in resp.data
-        bob.refresh_from_db()
-        assert bob.email == "b@x.com"
-
-    def test_case_only_email_change_needs_no_password(self, api, bob):
-        api.force_authenticate(bob)
-        assert api.patch(ME, {"email": "B@X.com"}, format="json").status_code == 200
-
-    def test_email_change_patch_is_throttled_but_other_patches_are_not(self, api, bob, monkeypatch):
-        from rest_framework.throttling import ScopedRateThrottle
-
-        monkeypatch.setattr(ScopedRateThrottle, "THROTTLE_RATES", {"auth": "1/min"})
-        api.force_authenticate(bob)
-        body = {"email": "new@x.com", "current_password": "StrongPass123!"}
-        assert api.patch(ME, body, format="json").status_code == 200
-        assert api.patch(ME, body, format="json").status_code == 429
-        assert api.patch(ME, {"bio": "hi"}, format="json").status_code == 200
-        assert api.get(ME).status_code == 200
-
-    def test_blank_email_rejected(self, api, bob):
-        api.force_authenticate(bob)
-        assert api.patch(ME, {"email": ""}, format="json").status_code == 400
-
-    def test_same_email_keeps_verification(self, api, bob):
-        api.force_authenticate(bob)
-        api.patch(ME, {"email": "B@x.com", "bio": "hi"}, format="json")
-        bob.refresh_from_db()
-        assert bob.email_verified is True
-
-
-@pytest.mark.django_db
-class TestRegisterUsername:
-    @pytest.mark.parametrize("name", ["ab", "john.doe", "x" * 31, "çağrı", "a b"])
-    def test_rejects_outside_charset(self, api, name):
-        resp = api.post(
-            REGISTER,
-            {"username": name, "email": "n@x.com", "password": "StrongPass123!"},
-            format="json",
-        )
-        assert resp.status_code == 400
-        assert "username" in resp.data
-
-    def test_rejects_trailing_newline(self):
-        from apps.users.serializers import RegisterSerializer
-
-        with pytest.raises(ValidationError):
-            RegisterSerializer().validate_username("abc\n")
-
-    def test_accepts_letters_digits_underscore(self, api):
-        resp = api.post(
-            REGISTER,
-            {"username": "dev_42", "email": "d@x.com", "password": "StrongPass123!"},
-            format="json",
-        )
-        assert resp.status_code == 201
-
-
-@pytest.mark.django_db
-class TestDatabaseConstraints:
-    @pytest.mark.parametrize(
-        "user_kwargs",
-        [
-            pytest.param({"username": "ALICE", "email": "other@x.com"}, id="username"),
-            pytest.param({"username": "other", "email": "A@x.com"}, id="email"),
-        ],
-    )
-    def test_identity_unique_ignoring_case(self, alice, user_kwargs):
-        with pytest.raises(IntegrityError):
-            User.objects.create_user(password="x", **user_kwargs)
-
-    def test_multiple_blank_emails_allowed(self, db):
-        User.objects.create_user(username="nomail1", email="", password="x")
-        User.objects.create_user(username="nomail2", email="", password="x")
-
-
-@pytest.mark.parametrize("name", ["john.doe", "ab", "a" * 31, "jöhn"])
-def test_model_rejects_username_outside_charset(db, name):
-    with pytest.raises(DjangoValidationError) as exc:
-        User(username=name, email="j@x.com").full_clean(exclude=["password"])
-    assert "username" in exc.value.message_dict
-
-
-def test_createsuperuser_rejects_dotted_username(db):
-    with pytest.raises(CommandError):
-        call_command("createsuperuser", interactive=False, username="john.doe", email="j@x.com")

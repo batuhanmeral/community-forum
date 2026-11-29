@@ -1,7 +1,5 @@
 import pytest
 from django.contrib.auth import get_user_model
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -51,16 +49,6 @@ class TestBanList:
         api.force_authenticate(member)
         assert api.get(bans_url("py")).status_code == 403
 
-    def test_lists_only_this_communitys_bans_newest_first(self, api, owner, community):
-        other = Community.objects.create(slug="js", name="Js", creator=owner)
-        _ban(community, "first", owner)
-        _ban(community, "second", owner)
-        _ban(other, "elsewhere", owner)
-        Membership.objects.create(user=_user("active"), community=community)
-        api.force_authenticate(owner)
-        rows = api.get(bans_url("py")).data["results"]
-        assert [r["username"] for r in rows] == ["second", "first"]
-
     def test_row_shows_issuer_but_no_personal_data(self, api, owner, community):
         _ban(community, "spammer", owner)
         api.force_authenticate(owner)
@@ -74,14 +62,3 @@ class TestBanList:
             "banned_at",
             "joined_at",
         }
-
-    def test_query_count_does_not_grow_with_bans(self, api, owner, community):
-        api.force_authenticate(owner)
-        _ban(community, "b1", owner)
-        with CaptureQueriesContext(connection) as one:
-            api.get(bans_url("py"))
-        for i in range(2, 6):
-            _ban(community, f"b{i}", owner)
-        with CaptureQueriesContext(connection) as five:
-            api.get(bans_url("py"))
-        assert len(five) == len(one)

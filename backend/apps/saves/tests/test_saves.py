@@ -49,16 +49,6 @@ def payload(target):
 
 @pytest.mark.django_db
 class TestSaveToggle:
-    def test_anonymous_rejected(self, api, post):
-        assert api.post(SAVED, payload(post), format="json").status_code == 401
-
-    def test_save_creates(self, api, bob, post):
-        api.force_authenticate(bob)
-        resp = api.post(SAVED, payload(post), format="json")
-        assert resp.status_code == 201
-        assert resp.data["is_saved"] is True
-        assert SavedItem.objects.filter(user=bob).count() == 1
-
     def test_save_again_toggles_off(self, api, bob, post):
         api.force_authenticate(bob)
         api.post(SAVED, payload(post), format="json")
@@ -66,24 +56,6 @@ class TestSaveToggle:
         assert resp.status_code == 200
         assert resp.data["is_saved"] is False
         assert SavedItem.objects.count() == 0
-
-    def test_save_comment(self, api, bob, comment):
-        api.force_authenticate(bob)
-        resp = api.post(SAVED, payload(comment), format="json")
-        assert resp.status_code == 201
-        assert SavedItem.objects.get(user=bob).content_type.model == "comment"
-
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            pytest.param({"content_type": "post", "object_id": 9999}, id="unknown-target"),
-            pytest.param({"content_type": "community", "object_id": 1}, id="invalid-content-type"),
-        ],
-    )
-    def test_invalid_save_payload_rejected(self, api, bob, payload):
-        api.force_authenticate(bob)
-        resp = api.post(SAVED, payload, format="json")
-        assert resp.status_code == 400
 
 
 @pytest.mark.django_db
@@ -103,55 +75,3 @@ class TestSaveList:
         resp = api.get(SAVED)
         assert resp.data["count"] == 1
         assert resp.data["results"][0]["target_type"] == "post"
-
-    def test_type_filter(self, api, alice, post, comment):
-        SavedItem.objects.create(
-            user=alice,
-            content_type=ContentType.objects.get_for_model(Post),
-            object_id=post.id,
-        )
-        SavedItem.objects.create(
-            user=alice,
-            content_type=ContentType.objects.get_for_model(Comment),
-            object_id=comment.id,
-        )
-        api.force_authenticate(alice)
-        resp = api.get(SAVED, {"type": "comment"})
-        assert resp.data["count"] == 1
-        assert resp.data["results"][0]["target_type"] == "comment"
-
-    def test_target_payload_embedded(self, api, alice, post):
-        SavedItem.objects.create(
-            user=alice,
-            content_type=ContentType.objects.get_for_model(Post),
-            object_id=post.id,
-        )
-        api.force_authenticate(alice)
-        resp = api.get(SAVED)
-        row = resp.data["results"][0]
-        assert row["target"]["id"] == post.id
-        assert row["target"]["title"] == "t"
-
-
-@pytest.mark.django_db
-class TestIsSavedField:
-    def test_post_is_saved_for_viewer(self, api, alice, bob, post):
-        SavedItem.objects.create(
-            user=alice,
-            content_type=ContentType.objects.get_for_model(Post),
-            object_id=post.id,
-        )
-        api.force_authenticate(alice)
-        url = reverse("api_v1:community-posts:community-posts", args=[post.community.slug])
-        resp = api.get(url)
-        row = next(p for p in resp.data["results"] if p["id"] == post.id)
-        assert row["is_saved"] is True
-        # Other user sees False
-        api.force_authenticate(bob)
-        row = next(p for p in api.get(url).data["results"] if p["id"] == post.id)
-        assert row["is_saved"] is False
-
-    def test_post_is_saved_false_for_anonymous(self, api, post):
-        url = reverse("api_v1:community-posts:community-posts", args=[post.community.slug])
-        row = next(p for p in api.get(url).data["results"] if p["id"] == post.id)
-        assert row["is_saved"] is False

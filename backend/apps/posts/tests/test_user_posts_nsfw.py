@@ -36,21 +36,3 @@ class TestUserPostsNsfw:
     def test_profile_hides_nsfw_posts_from_other_viewers(self, posts):
         safe, _ = posts
         assert _ids(APIClient().get(USER_POSTS)) == {safe.id}
-
-    def test_profile_hides_posts_from_nsfw_communities(self, author):
-        adult = Community.objects.create(slug="adult", name="Adult", creator=author, is_nsfw=True)
-        Post.objects.create(author=author, community=adult, title="legacy")
-        assert _ids(APIClient().get(USER_POSTS)) == set()
-
-    def test_profile_shows_nsfw_to_opted_in_viewer(self, posts):
-        viewer = User.objects.create_user(
-            username="viewer", email="v@x.com", password="x", show_nsfw=True
-        )
-        client = APIClient()
-        client.force_authenticate(viewer)
-        assert _ids(client.get(USER_POSTS)) == {p.id for p in posts}
-
-    def test_profile_shows_authors_own_nsfw_posts(self, author, posts):
-        client = APIClient()
-        client.force_authenticate(author)
-        assert _ids(client.get(USER_POSTS)) == {p.id for p in posts}

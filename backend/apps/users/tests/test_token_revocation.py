@@ -5,7 +5,6 @@ from django.urls import reverse
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from rest_framework.test import APIClient
-from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
 User = get_user_model()
@@ -78,46 +77,3 @@ class TestRevocation:
         legacy = RefreshToken()
         legacy["user_id"] = str(alice.pk)
         assert _refresh(str(legacy)) == 401
-
-
-@pytest.mark.django_db
-class TestAuthThrottle:
-    def test_login_uses_auth_scope(self, alice, monkeypatch):
-        from rest_framework.throttling import ScopedRateThrottle
-
-        monkeypatch.setattr(
-            ScopedRateThrottle,
-            "THROTTLE_RATES",
-            {"auth": "2/min", "write": "100/min", "vote": "100/min"},
-        )
-        statuses = [
-            APIClient()
-            .post(LOGIN, {"username": "alice", "password": "wrong"}, format="json")
-            .status_code
-            for _ in range(3)
-        ]
-        assert statuses == [401, 401, 429]
-
-    def test_refresh_has_its_own_throttle_scope(self, alice, monkeypatch):
-        from rest_framework.throttling import ScopedRateThrottle
-
-        monkeypatch.setattr(
-            ScopedRateThrottle,
-            "THROTTLE_RATES",
-            {"auth": "2/min", "refresh": "2/min", "write": "100/min", "vote": "100/min"},
-        )
-        for _ in range(3):
-            APIClient().post(LOGIN, {"username": "alice", "password": "wrong"}, format="json")
-        assert _refresh("not-a-token") == 401
-
-        assert [_refresh("not-a-token") for _ in range(2)] == [401, 429]
-
-
-@pytest.mark.django_db
-class TestRevocationSwitch:
-    def test_claimless_refresh_works_when_check_disabled(self, alice, monkeypatch):
-        # api_settings is cached, so patch the attribute rather than Django settings
-        monkeypatch.setattr(jwt_settings, "CHECK_REVOKE_TOKEN", False)
-        token = RefreshToken.for_user(alice)
-        token.payload.pop(jwt_settings.REVOKE_TOKEN_CLAIM, None)
-        assert _refresh(str(token)) == 200

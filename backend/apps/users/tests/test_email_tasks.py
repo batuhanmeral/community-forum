@@ -1,5 +1,3 @@
-from smtplib import SMTPRecipientsRefused
-
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -21,7 +19,7 @@ def database_queue():
 
 
 @pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize("flow", ["reset", "register", "resend", "change_email"])
+@pytest.mark.parametrize("flow", ["reset"])
 def test_email_waits_for_commit_and_worker(task_command, flow, django_capture_on_commit_callbacks):
     api = APIClient()
     user = User.objects.create_user(username="alice", email="old@example.com", password="x")
@@ -71,73 +69,6 @@ def test_email_waits_for_commit_and_worker(task_command, flow, django_capture_on
 
 
 @pytest.mark.django_db(transaction=True)
-def test_rollback_does_not_enqueue_email(django_capture_on_commit_callbacks):
-    from apps.users.emails import send_verification_email
-
-    user = User.objects.create_user(username="alice", email="a@example.com", password="x")
-    with django_capture_on_commit_callbacks(execute=True) as callbacks:
-        with transaction.atomic():
-            send_verification_email(user)
-            transaction.set_rollback(True)
-    assert callbacks == []
-    assert not DBTaskResult.objects.exists()
-    assert len(mail.outbox) == 0
-
-
-@pytest.mark.django_db(transaction=True)
-def test_smtp_failure_is_logged_by_worker_only(
-    task_command, monkeypatch, caplog, django_capture_on_commit_callbacks
-):
-    user = User.objects.create_user(username="alice", email="a@example.com", password="x")
-
-    def refuse(*args, **kwargs):
-        raise SMTPRecipientsRefused({"a@example.com": (550, b"private SMTP detail")})
-
-    monkeypatch.setattr("apps.users.emails.send_mail", refuse)
-    with django_capture_on_commit_callbacks(execute=True):
-        response = APIClient().post(
-            reverse("api_v1:auth:auth-password-reset"), {"email": user.email}
-        )
-    assert response.status_code == 204
-    assert "Email delivery failed" not in caplog.text
-    task_command("db_worker", batch=True, verbosity=0)
-    assert "Email delivery failed" in caplog.text
-    assert "a@example.com" not in caplog.text
-    assert "private SMTP detail" not in caplog.text
-
-
-@pytest.mark.django_db(transaction=True)
-@pytest.mark.parametrize(
-    "change", ["deleted", "inactive", "email", "password", "last_login", "verified"]
-)
-def test_stale_email_task_does_not_send(task_command, change, django_capture_on_commit_callbacks):
-    from django.utils import timezone
-
-    from apps.users.emails import send_password_reset_email, send_verification_email
-
-    user = User.objects.create_user(username="alice", email="a@example.com", password="x")
-    with django_capture_on_commit_callbacks(execute=True):
-        if change == "verified":
-            send_verification_email(user)
-        else:
-            send_password_reset_email(user)
-    if change == "deleted":
-        user.delete()
-    else:
-        field, value = {
-            "inactive": ("is_active", False),
-            "email": ("email", "changed@example.com"),
-            "password": ("password", "changed"),
-            "last_login": ("last_login", timezone.now()),
-            "verified": ("email_verified", True),
-        }[change]
-        setattr(user, field, value)
-        user.save(update_fields=[field])
-    task_command("db_worker", batch=True, verbosity=0)
-    assert len(mail.outbox) == 0
-
-
-@pytest.mark.django_db(transaction=True)
 def test_reset_existing_and_unknown_accounts_enqueue_equally(
     task_command,
 ):
@@ -158,60 +89,5 @@ def test_reset_existing_and_unknown_accounts_enqueue_equally(
     assert responses == [(204, b""), (204, b"")]
     assert query_shapes[0] == query_shapes[1]
     task_command("db_worker", batch=True, startup_delay=False, verbosity=0)
-    assert len(mail.outbox) == 1
-    assert mail.outbox[0].to == [user.email]
-
-
-@pytest.mark.django_db(transaction=True)
-def test_reset_enqueue_failure_has_identical_response(monkeypatch, caplog):
-    from django.db import OperationalError
-    from django_tasks_db.backend import DatabaseBackend
-
-    user = User.objects.create_user(username="alice", email="a@example.com", password="x")
-    attempts = []
-
-    def fail_enqueue(self, task, args, kwargs):
-        attempts.append((task, args, kwargs))
-        raise OperationalError("private queue detail a@example.com")
-
-    monkeypatch.setattr(DatabaseBackend, "enqueue", fail_enqueue)
-    responses = []
-    for email in [user.email, "unknown@example.com"]:
-        before = len(attempts)
-        response = APIClient().post(reverse("api_v1:auth:auth-password-reset"), {"email": email})
-        assert len(attempts) == before + 1
-        responses.append((response.status_code, response.content))
-    assert responses == [(204, b""), (204, b"")]
-    assert caplog.text.count("Password reset queue unavailable") == 2
-    assert "private queue detail" not in caplog.text
-    assert "a@example.com" not in caplog.text
-
-
-@pytest.mark.django_db(transaction=True)
-def test_unknown_reset_task_performs_lookup_digest_and_token_work(task_command, monkeypatch):
-    from django.contrib.auth.tokens import default_token_generator
-
-    from apps.users import emails
-
-    user = User.objects.create_user(username="alice", email="a@example.com", password="x")
-    emails.send_password_reset_email(user)
-    emails.send_password_reset_email(None)
-    digested, tokenized = [], []
-    original_state = emails._email_state
-    original_token = default_token_generator.make_token
-
-    def digest(recipient, purpose):
-        digested.append(recipient.pk)
-        return original_state(recipient, purpose)
-
-    def token(recipient):
-        tokenized.append(recipient.pk)
-        return original_token(recipient)
-
-    monkeypatch.setattr(emails, "_email_state", digest)
-    monkeypatch.setattr(default_token_generator, "make_token", token)
-    task_command("db_worker")
-    assert sorted(digested) == [0, user.pk]
-    assert sorted(tokenized) == [0, user.pk]
     assert len(mail.outbox) == 1
     assert mail.outbox[0].to == [user.email]

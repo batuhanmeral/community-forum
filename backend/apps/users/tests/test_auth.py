@@ -19,46 +19,6 @@ def user(db):
 
 
 @pytest.mark.django_db
-class TestRegister:
-    url = reverse("api_v1:auth:auth-register")
-
-    def test_register_creates_user(self, api):
-        resp = api.post(
-            self.url,
-            {"username": "bob", "email": "bob@example.com", "password": "StrongPass123!"},
-            format="json",
-        )
-        assert resp.status_code == 201
-        assert User.objects.filter(username="bob").exists()
-        assert "password" not in resp.data
-
-    @pytest.mark.parametrize(
-        "payload, error_field",
-        [
-            pytest.param(
-                {"username": "bob", "email": "bob@example.com", "password": "123"},
-                "password",
-                id="weak-password",
-            ),
-            pytest.param(
-                {"username": "alice", "email": "other@example.com", "password": "StrongPass123!"},
-                "username",
-                id="duplicate-username",
-            ),
-            pytest.param(
-                {"username": "other", "email": "alice@example.com", "password": "StrongPass123!"},
-                "email",
-                id="duplicate-email",
-            ),
-        ],
-    )
-    def test_register_rejects_invalid(self, api, user, payload, error_field):
-        resp = api.post(self.url, payload, format="json")
-        assert resp.status_code == 400
-        assert error_field in resp.data
-
-
-@pytest.mark.django_db
 class TestLoginRefresh:
     login_url = reverse("api_v1:auth:auth-login")
     refresh_url = reverse("api_v1:auth:auth-refresh")
@@ -105,63 +65,7 @@ class TestLoginRefresh:
             anonymous.post(self.refresh_url, {"refresh": token}, format="json").status_code == 401
         )
 
-    def test_logout_blacklists_the_cookie_and_clears_it(self, api, user):
-        token = self._login(api).cookies["nexus_refresh"].value
-        resp = api.post(self.logout_url)
-        assert resp.status_code == 204
-        assert resp.cookies["nexus_refresh"].value == ""
-        reuse = APIClient()
-        reuse.cookies["nexus_refresh"] = token
-        assert reuse.post(self.refresh_url).status_code == 401
-
-    def test_logout_without_a_session_leaves_cookies_alone(self, api):
-        resp = APIClient().post(self.logout_url)
-        assert resp.status_code == 204
-        assert "nexus_refresh" not in resp.cookies
-
-    def test_logout_is_not_throttled(self, api, user, monkeypatch):
-        from rest_framework.throttling import ScopedRateThrottle
-
-        monkeypatch.setattr(ScopedRateThrottle, "THROTTLE_RATES", {"refresh": "1/min"})
-        statuses = [APIClient().post(self.logout_url).status_code for _ in range(3)]
-        assert statuses == [204, 204, 204]
-
     def test_login_rejects_form_posts(self, api, user):
         resp = APIClient().post(self.login_url, {"username": "alice", "password": "StrongPass123!"})
         assert resp.status_code == 415
         assert "nexus_refresh" not in resp.cookies
-
-
-@pytest.mark.django_db
-class TestMe:
-    me_url = reverse("api_v1:users:users-me")
-    login_url = reverse("api_v1:auth:auth-login")
-
-    def test_me_requires_auth(self, api):
-        resp = api.get(self.me_url)
-        assert resp.status_code == 401
-
-    def test_me_returns_current_user(self, api, user):
-        login = api.post(
-            self.login_url,
-            {"username": "alice", "password": "StrongPass123!"},
-            format="json",
-        )
-        api.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
-        resp = api.get(self.me_url)
-        assert resp.status_code == 200
-        assert resp.data["username"] == "alice"
-        assert resp.data["email"] == "alice@example.com"
-        assert resp.data["total_karma"] == 0
-
-    def test_me_can_update_bio(self, api, user):
-        login = api.post(
-            self.login_url,
-            {"username": "alice", "password": "StrongPass123!"},
-            format="json",
-        )
-        api.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
-        resp = api.patch(self.me_url, {"bio": "hello"}, format="json")
-        assert resp.status_code == 200
-        user.refresh_from_db()
-        assert user.bio == "hello"

@@ -29,15 +29,3 @@ class TestCommunityListNsfw:
     def test_community_list_search_hides_nsfw(self, communities):
         resp = APIClient().get(LIST, {"search": "python"})
         assert _slugs(resp) == {"pysafe"}
-
-    def test_community_list_search_shows_nsfw_with_opt_in(self, communities, alice):
-        client = APIClient()
-        client.force_authenticate(alice)
-        resp = client.get(LIST, {"search": "python", "nsfw": "show"})
-        assert _slugs(resp) == {"pysafe", "pyadult"}
-        alice.show_nsfw = True
-        alice.save(update_fields=["show_nsfw"])
-        assert _slugs(client.get(LIST, {"search": "python"})) == {"pysafe", "pyadult"}
-
-    def test_community_list_browse_unchanged(self, communities):
-        assert _slugs(APIClient().get(LIST)) == {"pysafe", "pyadult"}

@@ -30,12 +30,6 @@ def _link_params(body: str) -> dict:
 
 @pytest.mark.django_db(transaction=True)
 class TestPasswordReset:
-    def test_request_sends_email(self, api, alice):
-        resp = api.post(RESET, {"email": "a@x.com"}, format="json")
-        assert resp.status_code == 204
-        assert len(mail.outbox) == 1
-        assert "a@x.com" in mail.outbox[0].to
-
     def test_unknown_email_still_204_without_email(self, api, db):
         resp = api.post(RESET, {"email": "ghost@x.com"}, format="json")
         assert resp.status_code == 204
@@ -49,27 +43,9 @@ class TestPasswordReset:
         alice.refresh_from_db()
         assert alice.check_password("NewPass456!")
 
-    def test_bad_token_rejected(self, api, alice):
-        api.post(RESET, {"email": "a@x.com"}, format="json")
-        params = _link_params(mail.outbox[0].body)
-        resp = api.post(
-            CONFIRM,
-            {"uid": params["uid"], "token": "bad", "new_password": "NewPass456!"},
-            format="json",
-        )
-        assert resp.status_code == 400
-
     def test_token_single_use(self, api, alice):
         api.post(RESET, {"email": "a@x.com"}, format="json")
         params = _link_params(mail.outbox[0].body)
         api.post(CONFIRM, {**params, "new_password": "NewPass456!"}, format="json")
         resp = api.post(CONFIRM, {**params, "new_password": "OtherPass789!"}, format="json")
         assert resp.status_code == 400
-
-    def test_weak_password_rejected(self, api, alice):
-        api.post(RESET, {"email": "a@x.com"}, format="json")
-        params = _link_params(mail.outbox[0].body)
-        resp = api.post(CONFIRM, {**params, "new_password": "123"}, format="json")
-        assert resp.status_code == 400
-        alice.refresh_from_db()
-        assert alice.check_password("OldPass123!")

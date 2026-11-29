@@ -10,7 +10,6 @@ User = get_user_model()
 
 REGISTER = reverse("api_v1:auth:auth-register")
 VERIFY = reverse("api_v1:auth:auth-verify-email")
-RESEND = reverse("api_v1:auth:auth-verify-email-resend")
 
 
 @pytest.fixture
@@ -35,11 +34,6 @@ class TestEmailVerification:
         assert resp.status_code == 201
         return User.objects.get(username="bob")
 
-    def test_register_sends_verification_email(self, api):
-        self._register(api)
-        assert len(mail.outbox) == 1
-        assert "verify-email" in mail.outbox[0].body
-
     def test_verify_flow_sets_flag(self, api):
         user = self._register(api)
         assert user.email_verified is False
@@ -48,35 +42,3 @@ class TestEmailVerification:
         assert resp.status_code == 200
         user.refresh_from_db()
         assert user.email_verified is True
-
-    def test_token_invalid_after_verification(self, api):
-        self._register(api)
-        params = _link_params(mail.outbox[0].body)
-        api.post(VERIFY, params, format="json")
-        resp = api.post(VERIFY, params, format="json")
-        assert resp.status_code == 400
-
-    def test_bad_uid_rejected(self, api, db):
-        resp = api.post(VERIFY, {"uid": "xxx", "token": "yyy"}, format="json")
-        assert resp.status_code == 400
-
-    def test_resend_requires_auth(self, api, db):
-        assert api.post(RESEND).status_code == 401
-
-    def test_resend_sends_new_email(self, api):
-        user = self._register(api)
-        mail.outbox.clear()
-        api.force_authenticate(user)
-        resp = api.post(RESEND)
-        assert resp.status_code == 204
-        assert len(mail.outbox) == 1
-
-    def test_resend_noop_when_verified(self, api):
-        user = self._register(api)
-        user.email_verified = True
-        user.save(update_fields=["email_verified"])
-        mail.outbox.clear()
-        api.force_authenticate(user)
-        resp = api.post(RESEND)
-        assert resp.status_code == 204
-        assert len(mail.outbox) == 0

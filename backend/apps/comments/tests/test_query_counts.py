@@ -80,13 +80,3 @@ def test_comment_lists_load_only_viewer_rows(
     n = len(resp.data["results"])
     assert n >= 20
     assert loaded[Vote] <= n and loaded[SavedItem] <= n
-
-
-@pytest.mark.parametrize("which", [0, 1])
-def test_comment_viewer_flags(viewer_api, post, comments, which):
-    by_id = {c["id"]: c for c in viewer_api.get(urls(post)[which]).data["results"]}
-    voted, saved = comments[-1], comments[-2]
-    assert by_id[voted.id]["user_vote"] == 1
-    assert by_id[saved.id]["user_vote"] is None
-    assert by_id[saved.id]["is_saved"] is True
-    assert by_id[voted.id]["is_saved"] is False

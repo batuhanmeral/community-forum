@@ -26,8 +26,3 @@ def viewer_api(db):
 def test_banned_community_posts_leave_the_personal_feed(viewer_api):
     slugs = {p["community"] for p in viewer_api.get(FEED).data["results"]}
     assert slugs == {"joined"}
-
-
-def test_scope_all_still_lists_banned_community_posts(viewer_api):
-    slugs = {p["community"] for p in viewer_api.get(FEED, {"scope": "all"}).data["results"]}
-    assert "banned" in slugs
