@@ -41,4 +41,4 @@ pywebpush==2.5.0
 
 # ─── Content rendering ────────────────────────
 markdown-it-py==4.3.0
-nh3==0.3.7
+nh3==0.3.8
