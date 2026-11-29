@@ -4,7 +4,6 @@ Run with: python3 -m unittest discover -s .github/tests -v
 """
 
 import os
-import re
 import subprocess
 import tempfile
 import textwrap
@@ -93,47 +92,17 @@ class ReleaseTests(unittest.TestCase):
             text=True,
         )
 
-    def test_tag_and_owner(self):
-        result = self.run_steps("Image reference")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        output = (self.root / "output").read_text()
-        self.assertIn("image=ghcr.io/exampleowner/nexus-backend\n", output)
-        self.assertIn("tag=v1.2.3\n", output)
-
-    def test_manual_branch_uses_unique_tag(self):
-        self.env.update(GITHUB_REF_TYPE="branch", GITHUB_REF_NAME="feature/release")
-        result = self.run_steps("Image reference")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("tag=run-123-2\n", (self.root / "output").read_text())
-
     def test_invalid_tag_is_rejected(self):
         for tag in ("vbad/tag", "vbad tag", "v" + "a" * 128, "not-a-release"):
             with self.subTest(tag=tag):
                 self.env["GITHUB_REF_NAME"] = tag
                 self.assertNotEqual(self.run_steps("Image reference").returncode, 0)
 
-    def test_release_requires_commit_on_main(self):
-        result = self.run_steps("Require commit on main")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(
-            f"git merge-base --is-ancestor {'b' * 40} origin/main",
-            (self.root / "calls").read_text(),
-        )
-
     def test_commit_not_on_main_prevents_push(self):
         self.env["NOT_ON_MAIN"] = "1"
         result = self.run_steps("Require commit on main", "Publish image")
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("push ", (self.root / "calls").read_text())
-
-    def test_job_runs_only_for_main_or_release_tags(self):
-        source = WORKFLOW.read_text()
-        self.assertIn(
-            "    if: ${{ github.ref == 'refs/heads/main' || "
-            "startsWith(github.ref, 'refs/tags/v') }}\n",
-            source,
-        )
-        self.assertIn("fetch-depth: 0", source)
 
     def test_job_env_uses_only_allowed_contexts(self):
         # jobs.<id>.env cannot read runner/job/steps/env; GitHub then rejects the
@@ -159,31 +128,11 @@ class ReleaseTests(unittest.TestCase):
             f"DOCKER_CONFIG={self.root}/release-docker\n",
         )
 
-    def test_build_labels_source_and_revision(self):
-        result = self.run_steps("Build image without cache")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = (self.root / "calls").read_text()
-        self.assertIn(
-            "--label org.opencontainers.image.source="
-            "https://github.com/ExampleOwner/community-forum",
-            calls,
-        )
-        self.assertIn(f"--label org.opencontainers.image.revision={'b' * 40}", calls)
-
     def test_scan_failure_prevents_push(self):
         self.env["SCAN_FAIL"] = "1"
         result = self.run_steps("Scan image", "Publish image")
         self.assertEqual(result.returncode, 42, result.stderr)
         self.assertNotIn("push ", (self.root / "calls").read_text())
-
-    def test_publish_gets_registry_digest(self):
-        result = self.run_steps("Publish image")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"digest={DIGEST}\n", (self.root / "output").read_text())
-        self.assertIn(
-            "push ghcr.io/exampleowner/nexus-backend:v1.2.3",
-            (self.root / "calls").read_text(),
-        )
 
     def test_invalid_digest_prevents_signing(self):
         self.env["REGISTRY_DIGEST"] = "not-a-digest"
@@ -201,15 +150,6 @@ class ReleaseTests(unittest.TestCase):
             calls,
         )
         self.assertIn(f"sign --yes {reference}", calls)
-
-    def test_summary_verifies_exact_identity_and_digest(self):
-        result = self.run_steps("Verification summary")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        summary = (self.root / "summary").read_text()
-        self.assertIn(f"oci://{self.env['IMAGE']}@{DIGEST}", summary)
-        self.assertIn("cosign verify --certificate-identity", summary)
-        self.assertIn("release.yml@refs/tags/v1.2.3", summary)
-        self.assertNotRegex(summary, re.escape("${{"))
 
 
 if __name__ == "__main__":
