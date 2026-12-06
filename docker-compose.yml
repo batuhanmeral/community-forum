@@ -4,7 +4,7 @@ name: nexus
 
 services:
   postgres:
-    image: postgres:16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     container_name: nexus-postgres
     environment:
       POSTGRES_DB: ${DB_NAME:-nexus}
@@ -41,7 +41,7 @@ services:
   # images. Development only: the credentials in docker/seaweedfs-s3.json are fake, anonymous
   # users may read objects (never list them), and data lives in a throwaway volume.
   s3:
-    image: chrislusf/seaweedfs:4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15
+    image: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
     container_name: nexus-s3
     profiles: ["storage"]
     command:
