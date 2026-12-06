@@ -1,9 +1,8 @@
 # Scanner images (SEMGREP_IMAGE, ZIZMOR_IMAGE, GITLEAKS_IMAGE, TRIVY_IMAGE,
-# ZAP_IMAGE) live in workflow env vars, which Dependabot cannot update: its
-# github-actions ecosystem only reads `uses:`, and its docker/docker-compose
-# ecosystems only read Dockerfiles and compose files. Update them by hand:
+# ZAP_IMAGE) live in workflow env vars. Dependency updates in this repo are
+# manual (Dependabot is off), so update them by hand:
 #   1. Find the new tag on the image's release page or registry. Wait about a
-#      week after release, as the Dependabot cooldown does.
+#      week after release, so a hijacked release has time to be yanked.
 #   2. Get the digest of the multi-arch index:
 #        docker buildx imagetools inspect <image>:<tag>
 #      Use the top-level "Digest: sha256:..." line, not a per-platform one.
